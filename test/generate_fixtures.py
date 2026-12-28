@@ -71,16 +71,46 @@ def visual_foxpro():
     second = 1000
     hour = 3600 * second
     records = [
-        (False, [pointer(memo.add(b"  hello\r\nworld ")), b"abcde", datetime(2024, 2, 29, 8 * hour), currency(12345678), b"one  ", b"\x00"]),
+        (
+            False,
+            [
+                pointer(memo.add(b"  hello\r\nworld ")),
+                b"abcde",
+                datetime(2024, 2, 29, 8 * hour),
+                currency(12345678),
+                b"one  ",
+                b"\x00",
+            ],
+        ),
         # one millisecond short, negative amount, memo that spans many blocks
-        (False, [pointer(memo.add(long_text)), b"abcde", datetime(2024, 2, 29, 8 * hour - 1), currency(-5), b"two  ", b"\x00"]),
+        (
+            False,
+            [
+                pointer(memo.add(long_text)),
+                b"abcde",
+                datetime(2024, 2, 29, 8 * hour - 1),
+                currency(-5),
+                b"two  ",
+                b"\x00",
+            ],
+        ),
         # empty, which is not the same as null for currency
         (False, [pointer(0), b"     ", bytes(8), currency(0), b"three", b"\x00"]),
         (True, [pointer(999999), b"     ", bytes(8), currency(0), b"gone ", b"\x00"]),
         # null
         (False, [pointer(0), b"     ", bytes(8), currency(0), b"four ", b"\x1d"]),
         # limits, rounds up to the next day, windows-1252 characters
-        (False, [pointer(memo.add(b"Jos\xe9 \x93ok\x94")), b"abcde", datetime(1999, 12, 31, 24 * hour - 1), currency(2**63 - 1), b"five ", b"\x00"]),
+        (
+            False,
+            [
+                pointer(memo.add(b"Jos\xe9 \x93ok\x94")),
+                b"abcde",
+                datetime(1999, 12, 31, 24 * hour - 1),
+                currency(2**63 - 1),
+                b"five ",
+                b"\x00",
+            ],
+        ),
         (False, [pointer(memo.add(b"")), b"abcde", datetime(1900, 1, 1, 0), currency(-(2**63)), b"six  ", b"\x00"]),
     ]
     records = [(d, [struct.pack("<i", i + 1)] + v) for i, (d, v) in enumerate(records)]
