@@ -1,0 +1,102 @@
+# name: test/sql/read_dbf_foxpro.test
+# description: test FoxPro memo, datetime, currency and null flags (tables are created by test/generate_fixtures.py)
+# group: [sql]
+
+require read_dbf
+
+query IIIIIII
+SELECT typeof(ID), typeof(NOTE), typeof(CREATED), typeof(AMOUNT), typeof(LABEL), typeof(VARTEXT), typeof(_NullFlags) FROM read_dbf('data/vfp_types.dbf') LIMIT 1;
+----
+INTEGER	VARCHAR	TIMESTAMP	DECIMAL(19,4)	VARCHAR	VARCHAR	VARCHAR
+
+# datetimes are rounded to the second, empty and null are both NULL
+query II
+SELECT ID, CREATED FROM read_dbf('data/vfp_types.dbf') ORDER BY ID;
+----
+1	2024-02-29 08:00:00
+2	2024-02-29 08:00:00
+3	NULL
+5	NULL
+6	2000-01-01 00:00:00
+7	1900-01-01 00:00:00
+
+# an empty currency is 0, only the null flag makes it NULL
+query II
+SELECT ID, AMOUNT FROM read_dbf('data/vfp_types.dbf') ORDER BY ID;
+----
+1	1234.5678
+2	-0.0005
+3	0.0000
+5	NULL
+6	922337203685477.5807
+7	-922337203685477.5808
+
+# whitespace is preserved
+query II
+SELECT ID, NOTE = '  hello' || chr(13) || chr(10) || 'world ' FROM read_dbf('data/vfp_types.dbf') WHERE ID = 1;
+----
+1	true
+
+# memo that spans many blocks
+query III
+SELECT length(NOTE), NOTE[:9], NOTE[-11:-3] FROM read_dbf('data/vfp_types.dbf') WHERE ID = 2;
+----
+11000	line 0000	line 0999
+
+# characters outside of ascii are removed, as in character fields
+query II
+SELECT ID, NOTE FROM read_dbf('data/vfp_types.dbf') WHERE ID > 2 ORDER BY ID;
+----
+3	NULL
+5	NULL
+6	Jos ok
+7	NULL
+
+# projections in a different order than the file, and without any column
+query III
+SELECT LABEL, AMOUNT, ID FROM read_dbf('data/vfp_types.dbf') WHERE CREATED = TIMESTAMP '1900-01-01';
+----
+six	-922337203685477.5808	7
+
+query I
+SELECT count(*) FROM read_dbf('data/vfp_types.dbf');
+----
+6
+
+# FoxPro 2 stores memo pointers as text, the memo file has an uppercase extension
+query II
+SELECT ID, NOTE FROM read_dbf('data/fox2_memo.dbf') ORDER BY ID;
+----
+1	foxpro 2 memo
+2	NULL
+
+# a missing or damaged memo file is an error instead of NULL, but only when memos are read
+foreach table vfp_missing_memo vfp_bad_pointer vfp_bad_length
+
+query I
+SELECT ID FROM read_dbf('data/{table}.dbf');
+----
+1
+
+endloop
+
+statement error
+SELECT NOTE FROM read_dbf('data/vfp_missing_memo.dbf');
+----
+vfp_missing_memo.fpt" not found
+
+statement error
+SELECT NOTE FROM read_dbf('data/vfp_bad_pointer.dbf');
+----
+Invalid memo pointer
+
+statement error
+SELECT NOTE FROM read_dbf('data/vfp_bad_length.dbf');
+----
+Invalid memo block
+
+# long runs of deleted records
+query I
+SELECT FLAG FROM read_dbf('data/vfp_deleted.dbf');
+----
+y

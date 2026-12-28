@@ -13,6 +13,24 @@ D load read_dbf;
 D select * from read_dbf('sample.dbf');
 ```
 
+### Data types
+
+| DBF type | DuckDB type | |
+|---|---|---|
+| `C` character | `VARCHAR` | trimmed, non-ASCII characters are removed |
+| `N` numeric, `F` float | `DOUBLE` or `BIGINT` | depends on the number of decimals |
+| `L` logical | `BOOLEAN` | |
+| `D` date | `DATE` | |
+| `I` integer | `INTEGER` | |
+| `T` datetime | `TIMESTAMP` | FoxPro, rounded to the second |
+| `Y` currency | `DECIMAL(19,4)` | FoxPro |
+| `M` memo | `VARCHAR` | FoxPro, non-ASCII characters are removed |
+| `B`, `O` double | `VARCHAR` | |
+| others | `VARCHAR` | not supported, always `NULL` |
+
+Memos are read from the `.fpt` file next to the `.dbf` file, and only if the memo column is selected. The query fails if
+the memo file is missing or damaged. dBase memo files (`.dbt`) are not supported.
+
 ## Building
 ### Managing dependencies
 DuckDB extensions uses VCPKG for dependency management. Enabling VCPKG is very simple: follow the [installation instructions](https://vcpkg.io/en/getting-started) or just run the following:
@@ -34,12 +52,15 @@ The main binaries that will be built are:
 ./build/release/test/unittest
 ./build/release/extension/read_dbf/read_dbf.duckdb_extension
 ```
-- `duckdb` is the binary for the duckdb shell with the extension code automatically loaded.
-- `unittest` is the test runner of duckdb. Again, the extension is already linked into the binary.
+- `duckdb` is the binary for the duckdb shell. Since DuckDB v2.0 the extension is not linked into it and has to be loaded.
+- `unittest` is the test runner of duckdb. It loads the extension from the build directory.
 - `read_dbf.duckdb_extension` is the loadable binary as it would be distributed.
 
 ## Running the extension
-To run the extension code, simply start the shell with `./build/release/duckdb`.
+To run the extension code, start the shell with `./build/release/duckdb -unsigned` and load the extension:
+```
+D load './build/release/extension/read_dbf/read_dbf.duckdb_extension';
+```
 
 Now we can use the features from the extension directly in DuckDB. The template contains a single scalar function `read_dbf()` that takes a string arguments and returns a string:
 ```
