@@ -16,10 +16,13 @@ struct ReadDbfBindData : public TableFunctionData {
 };
 
 struct ReadDbfGlobalState : public GlobalTableFunctionState {
-	ReadDbfGlobalState(ClientContext &context, const std::string &file_path) : reader(context, file_path) {
+	ReadDbfGlobalState(ClientContext &context, const std::string &file_path, vector<column_t> column_ids)
+	    : reader(context, file_path), column_ids(std::move(column_ids)) {
 		reader.Open();
 	}
 	DbfReader reader;
+	//! The fields to read, in output order
+	vector<column_t> column_ids;
 };
 
 static LogicalType DbfToLogicalType(const DbfField &field) {
@@ -39,6 +42,10 @@ static LogicalType DbfToLogicalType(const DbfField &field) {
 		return LogicalType::DATE;
 	case DbfType::INTEGER:
 		return LogicalType::INTEGER;
+	case DbfType::DATETIME:
+		return LogicalType::TIMESTAMP;
+	case DbfType::CURRENCY:
+		return LogicalType::DECIMAL(19, 4);
 	default:
 		return LogicalType::VARCHAR;
 	}
@@ -53,7 +60,7 @@ static unique_ptr<FunctionData> ReadDbfBind(ClientContext &context, TableFunctio
 	reader.Open();
 
 	for (auto &field : reader.GetFields()) {
-		names.push_back(Identifier(field.name));
+		names.emplace_back(field.name);
 		return_types.push_back(DbfToLogicalType(field));
 	}
 
@@ -62,7 +69,7 @@ static unique_ptr<FunctionData> ReadDbfBind(ClientContext &context, TableFunctio
 
 static unique_ptr<GlobalTableFunctionState> ReadDbfInit(ClientContext &context, TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<ReadDbfBindData>();
-	return make_uniq<ReadDbfGlobalState>(context, bind_data.file_path);
+	return make_uniq<ReadDbfGlobalState>(context, bind_data.file_path, input.column_ids);
 }
 
 static void ReadDbfFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -70,7 +77,7 @@ static void ReadDbfFunction(ClientContext &context, TableFunctionInput &data_p, 
 
 	idx_t output_idx = 0;
 	while (output_idx < STANDARD_VECTOR_SIZE) {
-		if (!state.reader.ReadNextRecord(output, output_idx)) {
+		if (!state.reader.ReadNextRecord(output, output_idx, state.column_ids)) {
 			break;
 		}
 	}
@@ -79,6 +86,8 @@ static void ReadDbfFunction(ClientContext &context, TableFunctionInput &data_p, 
 
 void ReadDbfExtension::Load(ExtensionLoader &loader) {
 	TableFunction read_dbf_func("read_dbf", {LogicalType::VARCHAR}, ReadDbfFunction, ReadDbfBind, ReadDbfInit);
+	// Only parse the selected columns, this avoids reading memos that are not used
+	read_dbf_func.projection_pushdown = true;
 	loader.RegisterFunction(read_dbf_func);
 }
 

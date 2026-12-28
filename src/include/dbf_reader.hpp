@@ -42,7 +42,12 @@ enum class DbfType : uint8_t {
 	INTEGER = 'I', // 4 bytes
 	MEMO = 'M',
 	TIMESTAMP = '@', // 8 bytes first 4 date and next 4 time
-	DOUBLE = 'O',    // 8 bytes
+	DATETIME = 'T',  // FoxPro: 4 byte julian day, 4 byte milliseconds since midnight
+	CURRENCY = 'Y',  // FoxPro: 8 byte integer scaled by 10000
+	VARCHAR = 'V',
+	VARBINARY = 'Q',
+	NULL_FLAGS = '0', // FoxPro: hidden _NullFlags column
+	DOUBLE = 'O',     // 8 bytes
 	BINARY = 'B',
 	INVALID = 0
 };
@@ -52,6 +57,11 @@ struct DbfField {
 	DbfType type;
 	uint8_t length;
 	uint8_t decimal_count;
+	//! Offset of the field within the record, not counting the delete flag
+	idx_t offset = 0;
+	//! Bit of this field in _NullFlags, only valid if nullable is set
+	bool nullable = false;
+	idx_t null_bit = 0;
 };
 
 class DbfReader {
@@ -74,7 +84,8 @@ public:
 		return header.m_uFirstRecordOffset;
 	}
 
-	bool ReadNextRecord(DataChunk &output, idx_t &output_idx);
+	//! Reads the next active record, column_ids[i] is the field that is written to output column i
+	bool ReadNextRecord(DataChunk &output, idx_t &output_idx, const vector<column_t> &column_ids);
 
 private:
 	ClientContext &context;
@@ -84,7 +95,19 @@ private:
 	std::vector<DbfField> fields;
 	idx_t current_record = 0;
 
+	//! The memo file (.fpt), opened when the first memo is read
+	unique_ptr<FileHandle> memo_handle;
+	uint16_t memo_block_size = 0;
+
+	//! Location of the _NullFlags column within the record
+	idx_t null_flags_offset = 0;
+	idx_t null_flags_length = 0;
+
 	void ReadHeader();
+	void OpenMemoFile();
+	bool IsNull(const DbfField &field, const std::vector<uint8_t> &record_data) const;
+	Value ReadValue(const DbfField &field, const std::vector<uint8_t> &record_data);
+	Value ReadMemo(const DbfField &field, const_data_ptr_t data);
 	inline void stripUnicode(std::string &str) {
 		/*
 		not going to support unicode now. just remove the offending chars
